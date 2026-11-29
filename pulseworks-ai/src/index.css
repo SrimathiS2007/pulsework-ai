@@ -1,0 +1,92 @@
+
+
+
+@import "tailwindcss";
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
+}
+
+body {
+  background: #f8f1e9 !important;
+  color: #493840 !important;
+  font-family: Inter, system-ui, sans-serif;
+  overflow-x: hidden;
+}
+
+/* Background theme */
+[class*="bg-[#111118"] {
+  background-color: #f8f1e9 !important;
+}
+
+[class*="bg-[#20202b"] {
+  background-color: #fffaf7 !important;
+}
+
+[class*="bg-[#292936"] {
+  background-color: #f2e3e7 !important;
+}
+
+/* Cards and borders */
+[class*="border-white/10"] {
+  border-color: #ead5dc !important;
+}
+
+[class*="border-white/20"] {
+  border-color: #d8b9c5 !important;
+}
+
+/* Text */
+[class*="text-white"] {
+  color: #493840 !important;
+}
+
+[class*="text-gray-400"],
+[class*="text-gray-500"] {
+  color: #89727d !important;
+}
+
+/* Pink buttons */
+[class*="bg-purple-600"] {
+  background-color: #c77b96 !important;
+  color: #fffaf7 !important;
+}
+
+[class*="bg-purple-500"] {
+  background-color: #b96986 !important;
+  color: #fffaf7 !important;
+}
+
+[class*="text-purple-400"] {
+  color: #ad617f !important;
+}
+
+/* Inputs */
+input, textarea {
+  color: #493840 !important;
+}
+
+[class*="bg-[#181820"] {
+  background-color: #fffaf7 !important;
+}
+
+[class*="bg-[#111118"] input,
+[class*="bg-[#111118"] textarea {
+  background-color: transparent !important;
+}
+
+input::placeholder, textarea::placeholder {
+  color: #aa8d9b !important;
+}
+
+/* Layout */
+.min-h-screen {
+  min-height: 100vh;
+}
+
