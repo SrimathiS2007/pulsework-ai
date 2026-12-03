@@ -1,133 +1,134 @@
 
 
-import { useState } from "react";
 
-function CreateTask() {
-  const [task, setTask] = useState("");
-  const [priority, setPriority] = useState("Medium");
-  const [tasks, setTasks] = useState([]);
-  const [filter, setFilter] = useState("All");
+import { useState } from 'react'
+import './CreateTask.css'
 
-  function addTask() {
-    if (!task.trim()) return;
+function CreateTask({ onTaskCreated, onClose }) {
+  const [task, setTask] = useState({
+    title: '',
+    description: '',
+    dueDate: '',
+    priority: 'Medium',
+    status: 'Pending'
+  })
 
-    setTasks([...tasks, {
-      id: Date.now(),
-      name: task,
-      priority,
-      completed: false
-    }]);
-
-    setTask("");
-    setPriority("Medium");
+  const handleChange = (e) => {
+    setTask({
+      ...task,
+      [e.target.name]: e.target.value
+    })
   }
 
-  function deleteTask(id) {
-    setTasks(tasks.filter(item => item.id !== id));
+  const handleSubmit = (e) => {
+    e.preventDefault()
+
+    if (onTaskCreated) {
+      onTaskCreated(task)
+    }
+
+    setTask({
+      title: '',
+      description: '',
+      dueDate: '',
+      priority: 'Medium',
+      status: 'Pending'
+    })
   }
-
-  function toggleTask(id) {
-    setTasks(tasks.map(item =>
-      item.id === id
-        ? { ...item, completed: !item.completed }
-        : item
-    ));
-  }
-
-  const completed = tasks.filter(item => item.completed).length;
-  const pending = tasks.length - completed;
-
-  const filteredTasks = tasks.filter(item => {
-    if (filter === "Pending") return !item.completed;
-    if (filter === "Completed") return item.completed;
-    return true;
-  });
 
   return (
-    <section className="task-section">
-      <span className="event-tag">STAY PRODUCTIVE</span>
-      <h1>Task <span>Manager</span></h1>
-      <p>Organize your day. Get things done.</p>
-
-      <div className="stats-grid">
-        <div className="stat-card">
-          <h2>{tasks.length}</h2>
-          <p>Total Tasks</p>
-        </div>
-        <div className="stat-card">
-          <h2>{pending}</h2>
-          <p>Pending</p>
-        </div>
-        <div className="stat-card">
-          <h2>{completed}</h2>
-          <p>Completed</p>
-        </div>
+    <div className="create-task-page">
+      <div className="create-task-header">
+        <span className="eyebrow">YOUR WORKSPACE / TASKS</span>
+        <h1>Create a new task</h1>
+        <p>Plan your work. Make progress every day.</p>
       </div>
 
-      <div className="task-box">
-        <h2>Create New Task</h2>
-        <div className="task-input">
+      <form className="create-task-card" onSubmit={handleSubmit}>
+
+        <div className="form-heading">
+          <h2>Task details</h2>
+          <p>Fill in the details below.</p>
+        </div>
+
+        <div className="pw-field">
+          <label>Task title *</label>
           <input
-            value={task}
-            onChange={e => setTask(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && addTask()}
-            placeholder="Enter your task..."
+            name="title"
+            value={task.title}
+            onChange={handleChange}
+            placeholder="e.g. Complete project design"
+            required
           />
-
-          <select value={priority} onChange={e => setPriority(e.target.value)}>
-            <option>Low</option>
-            <option>Medium</option>
-            <option>High</option>
-          </select>
-
-          <button onClick={addTask}>+ Add Task</button>
-        </div>
-      </div>
-
-      <div className="task-box">
-        <div className="task-heading">
-          <h2>Your Tasks</h2>
-          <button className="clear-btn" onClick={() => setTasks([])}>Clear All</button>
         </div>
 
-        <div className="filters">
-          {["All", "Pending", "Completed"].map(item => (
-            <button
-              key={item}
-              className={filter === item ? "active-filter" : ""}
-              onClick={() => setFilter(item)}
+        <div className="pw-field">
+          <label>Description</label>
+          <textarea
+            name="description"
+            value={task.description}
+            onChange={handleChange}
+            placeholder="Add a few details about your task..."
+            rows="4"
+          />
+        </div>
+
+        <div className="pw-form-row">
+          <div className="pw-field">
+            <label>Due date *</label>
+            <input
+              type="date"
+              name="dueDate"
+              value={task.dueDate}
+              onChange={handleChange}
+              required
+            />
+          </div>
+
+          <div className="pw-field">
+            <label>Priority</label>
+            <select
+              name="priority"
+              value={task.priority}
+              onChange={handleChange}
             >
-              {item}
-            </button>
-          ))}
+              <option>Low</option>
+              <option>Medium</option>
+              <option>High</option>
+            </select>
+          </div>
         </div>
 
-        {filteredTasks.length === 0 ? (
-          <p className="empty-message">No tasks yet. Add your first task!</p>
-        ) : (
-          filteredTasks.map(item => (
-            <div className="task-item" key={item.id}>
-              <div>
-                <h3 className={item.completed ? "done" : ""}>{item.name}</h3>
-                <span className={`priority ${item.priority.toLowerCase()}`}>
-                  {item.priority} Priority
-                </span>
-              </div>
+        <div className="pw-field">
+          <label>Status</label>
+          <select
+            name="status"
+            value={task.status}
+            onChange={handleChange}
+          >
+            <option>Pending</option>
+            <option>In Progress</option>
+            <option>Completed</option>
+          </select>
+        </div>
 
-              <div className="task-actions">
-                <button onClick={() => toggleTask(item.id)}>
-                  {item.completed ? "Undo" : "Complete"}
-                </button>
-                <button className="delete-btn" onClick={() => deleteTask(item.id)}>
-                  Delete
-                </button>
-              </div>
-            </div>
-          ))
-        )}
-      </div>
-    </section>
-  );
+        <div className="pw-form-actions">
+          <button
+            type="button"
+            className="pw-cancel"
+            onClick={onClose}
+          >
+            Cancel
+          </button>
+
+          <button type="submit" className="pw-submit">
+            Create Task <span>→</span>
+          </button>
+        </div>
+
+      </form>
+    </div>
+  )
 }
 
-export default CreateTask;
+export default CreateTask

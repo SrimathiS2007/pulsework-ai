@@ -1,134 +1,118 @@
 
-
-import { useForm } from "react-hook-form";
-import { z } from "zod";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate } from "react-router-dom";
-import api from "../api";
-import { config } from "../config";
-
-const schema = z.object({
-  email: z.string().email("Enter a valid email"),
-  password: z.string().min(1, "Password is required"),
-});
+import { useState } from "react";
+import { useNavigate, Link } from "react-router-dom";
 
 function Login() {
+  const [showPassword, setShowPassword] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const navigate = useNavigate();
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm({
-    resolver: zodResolver(schema),
-  });
+  const handleLogin = (e) => {
+    e.preventDefault();
 
-  const onSubmit = async (data) => {
-    try {
-      const response = await api.post("/login", data);
-      localStorage.setItem(config.TOKEN_KEY, response.data.token);
-      navigate("/dashboard");
-    } catch (error) {
-      alert(error.friendly || "Login failed");
-    }
+    // Frontend demo navigation only.
+    // Real authentication needs backend integration.
+    navigate("/dashboard");
   };
 
   return (
-    <div className="min-h-screen bg-[#f8f1e9] flex items-center justify-center px-6 py-10">
-      <div className="w-full max-w-md bg-[#fffaf7] rounded-3xl border border-[#ead5dc] shadow-sm p-8 md:p-10">
-
-        {/* Logo */}
-        <Link to="/" className="flex items-center gap-3 mb-10">
-          <div className="w-11 h-11 rounded-xl bg-[#c77b96] flex items-center justify-center">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="white"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="w-6 h-6"
-            >
-              <path d="m12 3 9 5-9 5-9-5 9-5Z" />
-              <path d="m3 12 9 5 9-5" />
-              <path d="m3 16 9 5 9-5" />
-            </svg>
-          </div>
-
-          <span className="text-xl font-bold text-[#493840]">
-            PulseWorks AI
-          </span>
-        </Link>
-
-        {/* Heading */}
-        <h1 className="text-3xl font-bold text-[#493840]">
-          Welcome back
+    <div className="login-page">
+      <section className="login-visual">
+        <h1 className="login-logo">
+          Pulse<span>Works.</span>
         </h1>
 
-        <p className="text-[#89727d] mt-2 mb-8">
-          Sign in to continue to your workspace.
-        </p>
+        <div className="visual-content">
+          <span className="visual-tag">YOUR SPACE. YOUR PACE.</span>
 
-        {/* Login form */}
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <div>
-            <label className="block text-sm font-medium mb-2 text-[#493840]">
-              Email address
-            </label>
+          <h2>
+            Make room for
+            <br />
+            great things.
+          </h2>
 
-            <input
-              type="email"
-              {...register("email")}
-              placeholder="you@example.com"
-              className="w-full px-4 py-3 rounded-xl border border-[#ead5dc] bg-[#f8f1e9] outline-none focus:border-[#c77b96]"
-            />
+          <p>
+            Bring your tasks, projects and ideas
+            together in one beautiful workspace.
+          </p>
 
-            {errors.email && (
-              <p className="text-red-500 text-sm mt-1">
-                {errors.email.message}
-              </p>
-            )}
+          <div className="login-decoration">
+            <div className="decoration-circle circle-one"></div>
+            <div className="decoration-circle circle-two"></div>
+            <div className="decoration-circle circle-three"></div>
           </div>
+        </div>
 
-          <div>
-            <label className="block text-sm font-medium mb-2 text-[#493840]">
-              Password
-            </label>
-
-            <input
-              type="password"
-              {...register("password")}
-              placeholder="Enter your password"
-              className="w-full px-4 py-3 rounded-xl border border-[#ead5dc] bg-[#f8f1e9] outline-none focus:border-[#c77b96]"
-            />
-
-            {errors.password && (
-              <p className="text-red-500 text-sm mt-1">
-                {errors.password.message}
-              </p>
-            )}
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSubmitting}
-            className="w-full py-3 rounded-xl bg-[#c77b96] text-white font-semibold hover:bg-[#ad617f] transition disabled:opacity-60"
-          >
-            {isSubmitting ? "Signing in..." : "Sign In"}
-          </button>
-        </form>
-
-        <p className="text-center text-sm text-[#89727d] mt-8">
-          Don't have an account? Contact your administrator.
+        <p className="visual-footer">
+          A little progress every day adds up.
         </p>
+      </section>
 
-        <Link
-          to="/"
-          className="block text-center text-sm text-[#ad617f] mt-5 hover:underline"
-        >
-          ← Back to home
-        </Link>
-      </div>
+      <section className="login-form-section">
+        <div className="login-form">
+          <span className="eyebrow">WELCOME BACK</span>
+
+          <h2>Sign in to PulseWorks</h2>
+
+          <p className="muted">
+            Enter your details to access your workspace.
+          </p>
+
+          <form onSubmit={handleLogin}>
+            <div className="pw-field">
+              <label>Email address</label>
+              <input
+                type="email"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="pw-field">
+              <label>Password</label>
+
+              <div className="password-wrapper">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+
+                <button
+                  type="button"
+                  className="show-password"
+                  onClick={() => setShowPassword(!showPassword)}
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
+
+            <div className="remember-row">
+              <label>
+                <input type="checkbox" />
+                Remember me
+              </label>
+
+              <a href="/forgot-password">Forgot password?</a>
+            </div>
+
+            <button className="primary-btn login-btn" type="submit">
+              Sign In →
+            </button>
+          </form>
+
+          <p className="login-bottom">
+            New to PulseWorks?
+            <Link to="/register"> Create an account</Link>
+          </p>
+        </div>
+      </section>
     </div>
   );
 }
