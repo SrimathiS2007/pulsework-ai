@@ -1,49 +1,97 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import api from "../api";
-
-const UPLOAD_URL = "http://localhost:5000/api/upload";
+import Layout from "../components/Layout";
+import { useAuth } from "../main.jsx";
 
 const schema = z.object({
   title: z.string().min(1, "Task title is required"),
   description: z.string().optional(),
+  priority: z.enum(["low", "medium", "high"]),
+  dueDate: z.string().optional(),
+  assignedTo: z.string().optional(),
 });
 
-const NAV = [
-  { to: "/dashboard", label: "Overview" },
-  { to: "/tasks", label: "Tasks" },
-  { to: "/projects", label: "Projects" },
-  { to: "/activity", label: "Activity" },
-];
-
 const inputClass =
-  "w-full bg-[#1b2230] border border-[#2b3445] rounded-lg px-4 py-3 text-white placeholder-[#5d6679] outline-none focus:border-[#2dd4bf] focus:ring-2 focus:ring-[#2dd4bf]/20 transition";
+  "w-full bg-[#FBF8F2] border border-[#DCCBBB] rounded-xl px-3.5 py-2.5 text-[13px] text-[#49352D] placeholder-[#a8978a] outline-none focus:border-[#8B5140] focus:ring-4 focus:ring-[#8B5140]/10 transition";
+
+const card =
+  "bg-[#FBF8F2] border border-[#DCCBBB] rounded-2xl shadow-[0_8px_24px_rgba(73,53,45,0.06)]";
+
+const labelClass = "text-[11px] font-semibold text-[#79675A] block mb-1.5";
+
+const PRIORITY_STYLE = {
+  high: "bg-[#f3d9d4] text-[#a8453f]",
+  medium: "bg-[#efe4cf] text-[#8a6a2e]",
+  low: "bg-[#e4ecdc] text-[#4f7a4a]",
+};
+
+const EMPTY = { title: "", description: "", priority: "medium", dueDate: "", assignedTo: "" };
+
+const todayStr = () => new Date().toLocaleDateString("en-CA");
+const dueStr = (t) => (t.dueDate ? String(t.dueDate).slice(0, 10) : "");
+const isOverdue = (t) => !t.completed && dueStr(t) && dueStr(t) < todayStr();
+const showDate = (t) =>
+  new Date(t.dueDate).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+const ownerName = (t) => (t.user && typeof t.user === "object" ? t.user.name : "");
 
 function Tasks() {
+  const { user } = useAuth();
+  const isManager = user?.role === "manager";
+
   const [tasks, setTasks] = useState([]);
+  const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [imageUrl, setImageUrl] = useState("");
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const [editingId, setEditingId] = useState(null);
+  const [filter, setFilter] = useState("all");
+  const [search, setSearch] = useState("");
 
   const {
     register,
     handleSubmit,
     reset,
+    getValues,
+    setValue,
     formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(schema) });
+  } = useForm({ resolver: zodResolver(schema), defaultValues: EMPTY });
 
   const fetchTasks = async () => {
     try {
       const res = await api.get("/tasks");
-      setTasks(res.data);
-    } catch {
+      setTasks(Array.isArray(res.data) ? res.data : []);
+    } catch (e) {
       setTasks([]);
+      setMessage(e.friendly || "Could not load tasks");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchMembers = async () => {
+    try {
+      const res = await api.get("/tasks/members");
+      const list = Array.isArray(res.data) ? res.data : [];
+      setMembers(list);
+      if (list.length === 0) setMessage("Members list came back empty");
+    } catch (e) {
+      setMembers([]);
+      setMessage(
+        "Members failed: " +
+          (e.response?.status || "") +
+          " " +
+          (e.response?.data?.message || e.message)
+      );
     }
   };
 
@@ -51,288 +99,404 @@ function Tasks() {
     fetchTasks();
   }, []);
 
+  useEffect(() => {
+    if (isManager) fetchMembers();
+  }, [isManager]);
+
   const handleImage = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-
-    setUploadError("");
+    setMessage("");
     setUploading(true);
-
     try {
-      const formData = new FormData();
-      formData.append("image", file);
-
-      const res = await fetch(UPLOAD_URL, {
-        method: "POST",
-        body: formData,
-      });
-
-      const data = await res.json();
-
-      if (!res.ok) {
-        throw new Error(data.message || "Upload failed");
-      }
-
-      setImageUrl(data.url);
+      const fd = new FormData();
+      fd.append("image", file);
+      const res = await api.post("/upload", fd);
+      setImageUrl(res.data.url);
     } catch (err) {
-      setUploadError(err.message || "Upload failed");
+      setMessage(err.friendly || "Image upload failed");
     } finally {
       setUploading(false);
     }
   };
 
-  const addTask = async (data) => {
+  const generateDescription = async () => {
+    const title = (getValues("title") || "").trim();
+    if (!title) {
+      setMessage("Type a task title first, then click Generate with AI");
+      return;
+    }
+    setMessage("");
+    setAiLoading(true);
     try {
-      const res = await api.post("/tasks", { ...data, image: imageUrl });
-      setTasks((prev) => [res.data, ...prev]);
-      reset();
-      setImageUrl("");
-    } catch (error) {
-      alert(error.friendly || "Unable to create task");
+      const res = await api.post("/tasks/ai-description", { title });
+      setValue("description", res.data.description || "", { shouldDirty: true });
+    } catch (err) {
+      setMessage(
+        err.response?.data?.message || err.friendly || "AI is unavailable right now"
+      );
+    } finally {
+      setAiLoading(false);
     }
   };
 
-  const toggleTask = async (task) => {
+  const clearForm = () => {
+    reset(EMPTY);
+    setImageUrl("");
+    setEditingId(null);
+  };
+
+  const submitTask = async (data) => {
+    setMessage("");
+    const { assignedTo, ...rest } = data;
+    const body = { ...rest, dueDate: data.dueDate || "", image: imageUrl };
     try {
-      const res = await api.put(`/tasks/${task._id || task.id}`, {
-        ...task,
-        completed: !task.completed,
-      });
-      setTasks((prev) =>
-        prev.map((t) =>
-          (t._id || t.id) === (task._id || task.id) ? res.data : t
-        )
-      );
-    } catch (error) {
-      alert(error.friendly || "Unable to update task");
+      if (editingId) {
+        const res = await api.put(`/tasks/${editingId}`, body);
+        setTasks((prev) => prev.map((t) => (t._id === editingId ? res.data : t)));
+      } else {
+        if (isManager && assignedTo) body.assignedTo = assignedTo;
+        const res = await api.post("/tasks", body);
+        setTasks((prev) => [res.data, ...prev]);
+      }
+      clearForm();
+    } catch (err) {
+      setMessage(err.friendly || "Unable to save task");
+    }
+  };
+
+  const startEdit = (task) => {
+    setEditingId(task._id);
+    setImageUrl(task.image || "");
+    reset({
+      title: task.title,
+      description: task.description || "",
+      priority: task.priority || "medium",
+      dueDate: dueStr(task),
+      assignedTo: "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const toggleTask = async (task) => {
+    setMessage("");
+    try {
+      const res = await api.put(`/tasks/${task._id}`, { completed: !task.completed });
+      setTasks((prev) => prev.map((t) => (t._id === task._id ? res.data : t)));
+    } catch (err) {
+      setMessage(err.friendly || "Unable to update task");
     }
   };
 
   const deleteTask = async (task) => {
+    if (!window.confirm(`Delete "${task.title}"?`)) return;
+    setMessage("");
     try {
-      await api.delete(`/tasks/${task._id || task.id}`);
-      setTasks((prev) =>
-        prev.filter((t) => (t._id || t.id) !== (task._id || task.id))
-      );
-    } catch (error) {
-      alert(error.friendly || "Unable to delete task");
+      await api.delete(`/tasks/${task._id}`);
+      setTasks((prev) => prev.filter((t) => t._id !== task._id));
+      if (editingId === task._id) clearForm();
+    } catch (err) {
+      setMessage(err.friendly || "Unable to delete task");
     }
   };
 
   const completed = tasks.filter((t) => t.completed).length;
-  const pending = tasks.filter((t) => !t.completed).length;
+  const pending = tasks.length - completed;
+  const overdue = tasks.filter(isOverdue).length;
+
+  const stats = [
+    { label: "Total", value: tasks.length },
+    { label: "Pending", value: pending },
+    { label: "Completed", value: completed },
+    { label: "Overdue", value: overdue },
+  ];
+
+  const visible = tasks.filter((t) => {
+    if (filter === "pending" && t.completed) return false;
+    if (filter === "completed" && !t.completed) return false;
+    if (filter === "overdue" && !isOverdue(t)) return false;
+    const q = search.trim().toLowerCase();
+    if (q) {
+      const hay = `${t.title} ${t.description || ""} ${ownerName(t)}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const tabs = [
+    ["all", "All"],
+    ["pending", "Pending"],
+    ["completed", "Completed"],
+    ["overdue", "Overdue"],
+  ];
 
   return (
-    <div className="min-h-screen bg-[#0e1117] text-[#e6e9ef] flex">
-      {/* Sidebar */}
-      <aside className="hidden md:flex w-64 shrink-0 flex-col bg-[#11151d] border-r border-[#232a37] p-6">
-        <div className="flex items-center gap-3 mb-10">
-          <div className="w-10 h-10 rounded-xl bg-[#2dd4bf] text-[#0e1117] flex items-center justify-center font-extrabold text-lg">
-            P
+    <Layout
+      title="Tasks"
+      subtitle={
+        isManager
+          ? "Security Manager: create tasks for members and manage every task"
+          : "Create and manage your own tasks"
+      }
+    >
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {stats.map((s) => (
+          <div key={s.label} className={`${card} p-4`}>
+            <p className="text-xs text-[#79675A]">{s.label}</p>
+            <p className="font-serif text-2xl text-[#8B5140] mt-1">{s.value}</p>
           </div>
+        ))}
+      </div>
+
+      {message && (
+        <div className="rounded-xl border border-[#e3b9b2] bg-[#f3d9d4] text-[#a8453f] text-xs px-4 py-2.5">
+          {message}
+        </div>
+      )}
+
+      <section className={`${card} p-5`}>
+        <h3 className="font-serif text-base text-[#542D29]">
+          {editingId ? "Edit task" : "New task"}
+        </h3>
+
+        <form onSubmit={handleSubmit(submitTask)} className="space-y-4 mt-4">
           <div>
-            <h1 className="font-bold text-white leading-tight">PulseWorks</h1>
-            <p className="text-xs text-[#8a93a5]">Workspace</p>
+            <label className={labelClass}>Title</label>
+            <input
+              {...register("title")}
+              placeholder="What needs to be done?"
+              className={inputClass}
+            />
+            {errors.title && (
+              <p className="text-[#a8453f] text-xs mt-1.5">{errors.title.message}</p>
+            )}
           </div>
-        </div>
 
-        <nav className="space-y-1">
-          {NAV.map((item) => {
-            const active = item.to === "/tasks";
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`block px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-[#1b2230] text-white border border-[#2b3445]"
-                    : "text-[#8a93a5] hover:text-white hover:bg-[#161c27] border border-transparent"
-                }`}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[11px] font-semibold text-[#79675A]">Description</label>
+              <button
+                type="button"
+                onClick={generateDescription}
+                disabled={aiLoading}
+                className="text-[11px] font-medium bg-[#E9DDCE] text-[#8B5140] hover:bg-[#DCCBBB] px-3 py-1 rounded-full transition-colors disabled:opacity-50"
               >
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
+                {aiLoading ? "Generating..." : "✨ Generate with AI"}
+              </button>
+            </div>
+            <textarea
+              {...register("description")}
+              placeholder="Add details (optional)"
+              rows={3}
+              className={`${inputClass} resize-none`}
+            />
+          </div>
 
-        <div className="mt-auto pt-6 border-t border-[#232a37]">
-          <Link to="/" className="text-sm text-[#8a93a5] hover:text-white">
-            Back to home
-          </Link>
-        </div>
-      </aside>
+          <div
+            className={`grid grid-cols-1 gap-3 ${
+              isManager && !editingId ? "sm:grid-cols-3" : "sm:grid-cols-2"
+            }`}
+          >
+            <div>
+              <label className={labelClass}>Priority</label>
+              <select {...register("priority")} className={inputClass}>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </div>
+            <div>
+              <label className={labelClass}>Due date</label>
+              <input type="date" {...register("dueDate")} className={inputClass} />
+            </div>
+            {isManager && !editingId && (
+              <div>
+                <label className={labelClass}>Assign to member</label>
+                <select {...register("assignedTo")} className={inputClass}>
+                  <option value="">Myself</option>
+                  {members.map((m) => (
+                    <option key={m._id} value={m._id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
 
-      {/* Main */}
-      <main className="flex-1 min-w-0">
-        <div className="md:hidden flex gap-2 overflow-x-auto px-4 py-3 bg-[#11151d] border-b border-[#232a37]">
-          {NAV.map((item) => (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="px-3 py-1.5 rounded-lg text-sm whitespace-nowrap text-[#c5cad6] bg-[#1b2230]"
+          <div>
+            <label className={labelClass}>Image (optional)</label>
+            <div className="flex items-center gap-3">
+              <label className="cursor-pointer bg-[#E9DDCE] text-[#8B5140] hover:bg-[#DCCBBB] px-3.5 py-2 rounded-lg text-xs font-medium transition-colors">
+                {uploading ? "Uploading..." : imageUrl ? "Change image" : "Choose image"}
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImage}
+                  disabled={uploading}
+                  className="hidden"
+                />
+              </label>
+              {imageUrl && (
+                <img
+                  src={imageUrl}
+                  alt="Preview"
+                  className="w-12 h-12 object-cover rounded-lg border border-[#DCCBBB]"
+                />
+              )}
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={isSubmitting || uploading}
+              className="bg-[#542D29] text-[#FBF8F2] text-xs px-5 py-2.5 rounded-full font-semibold hover:bg-[#8B5140] transition-colors disabled:opacity-50"
             >
-              {item.label}
-            </Link>
+              {isSubmitting ? "Saving..." : editingId ? "Save changes" : "Add task"}
+            </button>
+            {editingId && (
+              <button
+                type="button"
+                onClick={clearForm}
+                className="text-xs px-5 py-2.5 rounded-full border border-[#DCCBBB] text-[#79675A] hover:bg-[#E9DDCE] transition-colors"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+          <h3 className="font-serif text-base text-[#542D29]">
+            {isManager ? "All tasks" : "Your tasks"}
+          </h3>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search tasks or people..."
+            className="bg-[#FBF8F2] border border-[#DCCBBB] rounded-xl px-3.5 py-2 text-xs outline-none focus:border-[#8B5140] focus:ring-4 focus:ring-[#8B5140]/10 sm:w-60"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-2 mb-4">
+          {tabs.map(([key, label]) => (
+            <button
+              key={key}
+              onClick={() => setFilter(key)}
+              className={`px-3.5 py-1.5 rounded-full text-xs transition-colors ${
+                filter === key
+                  ? "bg-[#542D29] text-[#FBF8F2] font-medium"
+                  : "bg-[#FBF8F2] border border-[#DCCBBB] text-[#79675A] hover:bg-[#E9DDCE]"
+              }`}
+            >
+              {label}
+            </button>
           ))}
         </div>
 
-        <header className="px-6 md:px-10 py-6 border-b border-[#232a37]">
-          <h2 className="text-2xl font-bold text-white">Tasks</h2>
-          <p className="text-sm text-[#8a93a5] mt-1">
-            {tasks.length} total, {pending} pending, {completed} completed
-          </p>
-        </header>
-
-        <div className="p-6 md:p-10 max-w-4xl space-y-6">
-          {/* Create task */}
-          <section className="bg-[#141922] border border-[#232a37] rounded-2xl p-7">
-            <h3 className="font-semibold text-white">New task</h3>
-
-            <form onSubmit={handleSubmit(addTask)} className="space-y-5 mt-5">
-              <div>
-                <label className="text-sm font-medium text-[#c5cad6] block mb-2">
-                  Title
-                </label>
-                <input
-                  {...register("title")}
-                  placeholder="What needs to be done?"
-                  className={inputClass}
-                />
-                {errors.title && (
-                  <p className="text-red-400 text-sm mt-2">{errors.title.message}</p>
-                )}
-              </div>
-
-              <div>
-                <label className="text-sm font-medium text-[#c5cad6] block mb-2">
-                  Description
-                </label>
-                <textarea
-                  {...register("description")}
-                  placeholder="Add details (optional)"
-                  rows={3}
-                  className={`${inputClass} resize-none`}
-                />
-              </div>
-
-              <div>
-                <label className="text-sm font-medium text-[#c5cad6] block mb-2">
-                  Image
-                </label>
-                <div className="flex items-center gap-4">
-                  <label className="cursor-pointer bg-[#1b2230] border border-[#2b3445] text-[#c5cad6] hover:text-white hover:bg-[#222b3c] px-4 py-2.5 rounded-lg text-sm font-medium transition-colors">
-                    {uploading ? "Uploading..." : imageUrl ? "Change image" : "Choose image"}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImage}
-                      disabled={uploading}
-                      className="hidden"
-                    />
-                  </label>
-                  {imageUrl && (
-                    <img
-                      src={imageUrl}
-                      alt="Preview"
-                      className="w-16 h-16 object-cover rounded-lg border border-[#2b3445]"
-                    />
-                  )}
-                </div>
-                {uploadError && (
-                  <p className="text-red-400 text-sm mt-2">{uploadError}</p>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={isSubmitting || uploading}
-                className="bg-[#2dd4bf] text-[#0e1117] px-6 py-2.5 rounded-lg font-bold hover:bg-[#5eead4] transition-colors disabled:opacity-50"
+        {loading ? (
+          <p className="text-xs text-[#79675A]">Loading tasks...</p>
+        ) : visible.length === 0 ? (
+          <div className={`${card} text-center p-8`}>
+            <p className="text-sm font-medium text-[#542D29]">No tasks to show</p>
+            <p className="text-xs text-[#79675A] mt-1">
+              {tasks.length === 0
+                ? "Fill in the form above and add your first task."
+                : "Try another filter or search."}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {visible.map((task) => (
+              <article
+                key={task._id}
+                className={`${card} overflow-hidden hover:-translate-y-0.5 transition-transform`}
               >
-                {isSubmitting ? "Adding..." : "Add task"}
-              </button>
-            </form>
-          </section>
+                {task.image && (
+                  <img src={task.image} alt="" className="w-full h-32 object-cover" />
+                )}
 
-          {/* Task list */}
-          <section className="bg-[#141922] border border-[#232a37] rounded-2xl overflow-hidden">
-            <div className="px-7 py-5 border-b border-[#232a37]">
-              <h3 className="font-semibold text-white">Your tasks</h3>
-            </div>
-
-            {loading ? (
-              <p className="p-7 text-[#8a93a5]">Loading tasks...</p>
-            ) : tasks.length === 0 ? (
-              <div className="text-center p-10">
-                <p className="font-semibold text-white">No tasks yet</p>
-                <p className="text-sm text-[#8a93a5] mt-2">
-                  Fill in the form above and add your first task.
-                </p>
-              </div>
-            ) : (
-              <ul>
-                {tasks.map((task, i) => (
-                  <li
-                    key={task._id || task.id || i}
-                    className="px-6 md:px-7 py-5 border-b border-[#1c2230] last:border-0 flex flex-col sm:flex-row justify-between gap-4 sm:items-center hover:bg-[#171d28] transition-colors"
-                  >
-                    <div className="flex items-start gap-4 min-w-0">
-                      <button
-                        onClick={() => toggleTask(task)}
-                        aria-label="Mark task as done"
-                        className={`w-6 h-6 shrink-0 rounded-md border flex items-center justify-center mt-1 text-sm ${
-                          task.completed
-                            ? "bg-[#2dd4bf] border-[#2dd4bf] text-[#0e1117]"
-                            : "border-[#3a4357] hover:border-[#2dd4bf]"
+                <div className="p-4">
+                  <div className="flex items-start gap-3">
+                    <button
+                      onClick={() => toggleTask(task)}
+                      aria-label="Mark task as done"
+                      className={`w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center mt-0.5 text-[10px] transition-colors ${
+                        task.completed
+                          ? "bg-[#8B5140] border-[#8B5140] text-white"
+                          : "border-[#C6AD96] hover:border-[#8B5140]"
+                      }`}
+                    >
+                      {task.completed && "✓"}
+                    </button>
+                    <div className="min-w-0">
+                      <h4
+                        className={`text-sm font-semibold ${
+                          task.completed ? "line-through text-[#a8978a]" : "text-[#49352D]"
                         }`}
                       >
-                        {task.completed && "✓"}
-                      </button>
-
-                      {task.image && (
-                        <img
-                          src={task.image}
-                          alt=""
-                          className="w-14 h-14 shrink-0 object-cover rounded-lg border border-[#2b3445]"
-                        />
-                      )}
-
-                      <div className="min-w-0">
-                        <h4
-                          className={`font-semibold ${
-                            task.completed ? "line-through text-[#5d6679]" : "text-white"
-                          }`}
-                        >
-                          {task.title}
-                        </h4>
-                        <p className="text-sm text-[#8a93a5] mt-1">
-                          {task.description || "No description"}
-                        </p>
-                        <span
-                          className={`inline-block mt-3 text-xs font-medium px-3 py-1 rounded-full ${
-                            task.completed
-                              ? "bg-[#12302d] text-[#2dd4bf]"
-                              : "bg-[#35290f] text-[#f5b45a]"
-                          }`}
-                        >
-                          {task.completed ? "Completed" : "Pending"}
-                        </span>
-                      </div>
+                        {task.title}
+                      </h4>
+                      <p className="text-xs text-[#79675A] mt-1">
+                        {task.description || "No description"}
+                      </p>
                     </div>
+                  </div>
 
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <span
+                      className={`text-[11px] font-medium px-2.5 py-1 rounded-full ${
+                        task.completed
+                          ? "bg-[#e4ecdc] text-[#4f7a4a]"
+                          : isOverdue(task)
+                          ? "bg-[#f3d9d4] text-[#a8453f]"
+                          : "bg-[#E9DDCE] text-[#8B5140]"
+                      }`}
+                    >
+                      {task.completed ? "Completed" : isOverdue(task) ? "Overdue" : "Pending"}
+                    </span>
+                    <span
+                      className={`text-[11px] font-medium px-2.5 py-1 rounded-full capitalize ${
+                        PRIORITY_STYLE[task.priority || "medium"]
+                      }`}
+                    >
+                      {task.priority || "medium"}
+                    </span>
+                    {task.dueDate && (
+                      <span className="text-[11px] text-[#79675A]">Due {showDate(task)}</span>
+                    )}
+                  </div>
+
+                  {isManager && ownerName(task) && (
+                    <p className="text-[11px] text-[#79675A] mt-2.5">
+                      Assigned to {ownerName(task)}
+                    </p>
+                  )}
+
+                  <div className="flex items-center justify-end gap-4 mt-3">
+                    <button
+                      onClick={() => startEdit(task)}
+                      className="text-xs text-[#8B5140] hover:underline"
+                    >
+                      Edit
+                    </button>
                     <button
                       onClick={() => deleteTask(task)}
-                      className="text-sm font-medium text-[#8a93a5] hover:text-red-400 self-start sm:self-center transition-colors"
+                      className="text-xs text-[#79675A] hover:text-[#a8453f] transition-colors"
                     >
                       Delete
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        </div>
-      </main>
-    </div>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </Layout>
   );
 }
 
