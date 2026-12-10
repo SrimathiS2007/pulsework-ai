@@ -14,7 +14,7 @@ export default function Login() {
 
   useEffect(() => {
     if (!waitingId) return;
-    
+    const socket = io(import.meta.env.VITE_SOCKET_URL || "http://localhost:5001", { withCredentials: true });
 
     socket.on(`signin-approved-${waitingId}`, ({ accessToken, user }) => {
       finishApprovalLogin(accessToken, user);
