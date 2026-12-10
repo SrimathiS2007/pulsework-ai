@@ -20,8 +20,7 @@ export default function Approvals() {
     api.get("/admin/pending-logins").then((r) => setRequests(r.data)).catch(() => {});
     loadMembers();
 
-    const socket = io("http://localhost:5001");
-    socket.on("signin-request", (req) => {
+    const socket = io(import.meta.env.VITE_SOCKET_URL || "http://localhost:5001", { withCredentials: true });
       setRequests((prev) => [req, ...prev.filter((x) => x.id !== req.id)]);
     });
 

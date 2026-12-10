@@ -14,7 +14,7 @@ export default function Login() {
 
   useEffect(() => {
     if (!waitingId) return;
-    const socket = io("http://localhost:5001");
+    
 
     socket.on(`signin-approved-${waitingId}`, ({ accessToken, user }) => {
       finishApprovalLogin(accessToken, user);

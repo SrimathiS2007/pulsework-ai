@@ -10,6 +10,7 @@ const { authorize } = require("../middleware/roleMiddleware");
 const { roleSchema } = require("../validators/authValidators");
 const pendingLogins = require("../utils/pendingLogins");
 const User = require("../models/User");
+const logger = require("../utils/logger");
 
 const router = express.Router();
 
@@ -48,6 +49,12 @@ router.post("/approve/:id", async (req, res) => {
     team,
   });
 
+  logger.auth.info("Member approved", {
+    member: item.user.email,
+    team,
+    by: req.user.email,
+  });
+
   pendingLogins.delete(req.params.id);
   res.json({ message: `Approved "${item.user.name}" and assigned to ${team}.` });
 });
@@ -59,6 +66,11 @@ router.post("/decline/:id", (req, res) => {
   const io = req.app.get("io");
   io.emit(`signin-declined-${item.id}`, {
     message: "Manager declined your sign-in request.",
+  });
+
+  logger.auth.warn("Member declined", {
+    member: item.user.email,
+    by: req.user.email,
   });
 
   pendingLogins.delete(req.params.id);

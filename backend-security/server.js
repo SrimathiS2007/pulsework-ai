@@ -13,8 +13,10 @@ const corsOptions = require("./config/corsConfig");
 const sanitize = require("./middleware/sanitize");
 const { notFound, errorHandler } = require("./middleware/errorMiddleware");
 const User = require("./models/User");
+const logger = require("./utils/logger");
 
 const app = express();
+app.set("trust proxy", 1);
 const server = http.createServer(app);
 
 const io = new Server(server, {
@@ -59,6 +61,21 @@ app.use(helmet());
 app.use(cors(corsOptions));
 app.use(express.json({ limit: "10kb" }));
 app.use(cookieParser());
+
+// Winston: log every request
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on("finish", () => {
+    logger.info("HTTP request", {
+      method: req.method,
+      url: req.originalUrl,
+      status: res.statusCode,
+      ms: Date.now() - start,
+    });
+  });
+  next();
+});
+
 app.use(sanitize);
 
 app.get("/", (req, res) => {
@@ -74,4 +91,4 @@ app.use(notFound);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
-server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+server.listen(PORT, () => logger.info(`Server running on port ${PORT}`));

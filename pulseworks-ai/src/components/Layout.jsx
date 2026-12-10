@@ -29,7 +29,7 @@ export function Layout({ children, title, subtitle }) {
 
     api.get("/admin/pending-logins").then((r) => setPending(r.data)).catch(() => {});
 
-    const socket = io("http://localhost:5001");
+    const socket = io(import.meta.env.VITE_SOCKET_URL || "http://localhost:5001", { withCredentials: true });
     socket.on("signin-request", (req) => {
       setPending((prev) => [req, ...prev.filter((item) => item.id !== req.id)]);
       setToast(`New sign-in request from ${req.user.name}`);

@@ -3,6 +3,7 @@ const crypto = require("crypto");
 const User = require("../models/User");
 const Session = require("../models/Session");
 const pendingLogins = require("../utils/pendingLogins");
+const logger = require("../utils/logger");
 const {
   hashToken,
   signAccessToken,
@@ -28,9 +29,11 @@ exports.register = async (req, res, next) => {
   try {
     const { name, email, password } = req.body;
     if (await User.findOne({ email })) {
+      logger.auth.warn("Register failed: email already registered", { email, ip: req.ip });
       return res.status(409).json({ message: "Email already registered" });
     }
     const user = await User.create({ name, email, password });
+    logger.auth.info("Registered", { email: user.email, role: user.role, ip: req.ip });
     res
       .status(201)
       .json({ message: "Registered successfully", user: safeUser(user) });
@@ -45,11 +48,13 @@ exports.login = async (req, res, next) => {
     const { email, password } = req.body;
     const user = await User.findOne({ email }).select("+password");
     if (!user) {
+      logger.auth.warn("Login failed: unknown email", { email, ip: req.ip });
       return res.status(401).json({ message: "Invalid email or password" });
     }
 
     // Account lock check
     if (user.lockUntil && user.lockUntil > Date.now()) {
+      logger.auth.warn("Login blocked: account is locked", { email: user.email, ip: req.ip });
       return res.status(423).json({
         message: "Account locked due to 3 wrong passwords. Try after 15 minutes.",
       });
@@ -61,6 +66,10 @@ exports.login = async (req, res, next) => {
       if (user.failedAttempts >= 3) {
         user.lockUntil = new Date(Date.now() + 15 * 60 * 1000);
         await user.save({ validateBeforeSave: false });
+        logger.auth.warn("Account locked after 3 wrong passwords", {
+          email: user.email,
+          ip: req.ip,
+        });
         try {
           await logActivity(user._id, "account_locked", `Locked ${user.email} after 3 wrong passwords`);
         } catch {}
@@ -69,6 +78,11 @@ exports.login = async (req, res, next) => {
         });
       }
       await user.save({ validateBeforeSave: false });
+      logger.auth.warn("Login failed: wrong password", {
+        email: user.email,
+        attempts: user.failedAttempts,
+        ip: req.ip,
+      });
       return res.status(401).json({
         message: `Invalid email or password (${3 - user.failedAttempts} attempts left)`,
       });
@@ -85,6 +99,7 @@ exports.login = async (req, res, next) => {
     // Manager logs in immediately
     if (user.role === "manager") {
       setRefreshCookie(res, refreshToken);
+      logger.auth.info("Login success", { email: user.email, role: user.role, ip: req.ip });
       try {
         await logActivity(user._id, "login", `Manager ${user.name} logged in`);
       } catch {}
@@ -98,6 +113,13 @@ exports.login = async (req, res, next) => {
       user: safeUser(user),
       accessToken,
       createdAt: new Date(),
+    });
+
+    logger.auth.info("Login waiting for manager approval", {
+      email: user.email,
+      role: user.role,
+      requestId,
+      ip: req.ip,
     });
 
     const io = req.app.get("io");
@@ -135,6 +157,7 @@ exports.refresh = async (req, res, next) => {
     if (!session || session.tokenHash !== hashToken(token)) {
       await Session.deleteMany({ user: decoded.id });
       clearRefreshCookie(res);
+      logger.auth.warn("Refresh token reuse or invalid session", { userId: decoded.id, ip: req.ip });
       return res.status(401).json({ message: "Session invalid, login again" });
     }
 
@@ -163,6 +186,7 @@ exports.logout = async (req, res, next) => {
       try {
         const decoded = jwt.verify(token, process.env.JWT_REFRESH_SECRET);
         await Session.findByIdAndDelete(decoded.sid);
+        logger.auth.info("Logout", { userId: decoded.id, ip: req.ip });
       } catch {}
     }
     clearRefreshCookie(res);
@@ -177,6 +201,7 @@ exports.logoutAll = async (req, res, next) => {
   try {
     await Session.deleteMany({ user: req.user._id });
     clearRefreshCookie(res);
+    logger.auth.info("Logout from all devices", { email: req.user.email, ip: req.ip });
     res.json({ message: "Logged out from all devices" });
   } catch (err) {
     next(err);
@@ -221,6 +246,10 @@ exports.updatePassword = async (req, res, next) => {
     const user = await User.findById(req.user._id).select("+password");
 
     if (!(await user.comparePassword(currentPassword))) {
+      logger.auth.warn("Password change failed: wrong current password", {
+        email: user.email,
+        ip: req.ip,
+      });
       return res.status(401).json({ message: "Current password is incorrect" });
     }
 
@@ -232,6 +261,7 @@ exports.updatePassword = async (req, res, next) => {
     const refreshToken = await createSession(user, req);
     setRefreshCookie(res, refreshToken);
 
+    logger.auth.info("Password updated", { email: user.email, ip: req.ip });
     res.json({ message: "Password updated", accessToken });
   } catch (err) {
     next(err);
@@ -252,6 +282,7 @@ exports.forgotPassword = async (req, res, next) => {
     await user.save({ validateBeforeSave: false });
 
     const link = `${process.env.CLIENT_URL}/reset-password/${token}`;
+    logger.auth.info("Password reset requested", { email: user.email, ip: req.ip });
     console.log("Password reset link:", link);
     if (process.env.NODE_ENV !== "production") response.devResetLink = link;
 
@@ -275,6 +306,7 @@ exports.resetPassword = async (req, res, next) => {
     });
 
     if (!user) {
+      logger.auth.warn("Password reset failed: invalid or expired token", { ip: req.ip });
       return res.status(400).json({ message: "Token is invalid or has expired" });
     }
 
@@ -284,6 +316,7 @@ exports.resetPassword = async (req, res, next) => {
     await user.save();
 
     await Session.deleteMany({ user: user._id });
+    logger.auth.info("Password reset successful", { email: user.email, ip: req.ip });
     res.json({ message: "Password reset successful, please login" });
   } catch (err) {
     next(err);
