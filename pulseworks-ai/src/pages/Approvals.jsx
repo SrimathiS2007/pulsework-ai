@@ -21,6 +21,7 @@ export default function Approvals() {
     loadMembers();
 
     const socket = io(import.meta.env.VITE_SOCKET_URL || "http://localhost:5001", { withCredentials: true });
+    socket.on("signin-request", (req) => {
       setRequests((prev) => [req, ...prev.filter((x) => x.id !== req.id)]);
     });
 
