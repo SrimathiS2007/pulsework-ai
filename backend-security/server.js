@@ -91,4 +91,8 @@ app.use(notFound);
 app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
-server.listen(PORT, () => logger.info(`Server running on port ${PORT}`));
+if (require.main === module) {
+  server.listen(PORT, () => logger.info(`Server running on port ${PORT}`));
+}
+
+module.exports = { app, server };
