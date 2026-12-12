@@ -2,6 +2,8 @@ name: CI-CD
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
 
 jobs:
   frontend:
@@ -15,6 +17,12 @@ jobs:
         working-directory: pulseworks-ai
       - run: npm run build
         working-directory: pulseworks-ai
+      - name: Snyk scan (frontend)
+        run: npx snyk test --severity-threshold=high
+        working-directory: pulseworks-ai
+        continue-on-error: true
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
 
   backend:
     runs-on: ubuntu-latest
@@ -25,24 +33,29 @@ jobs:
           node-version: 22
       - run: npm install
         working-directory: backend-security
-
-  snyk-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install
+      - name: Jest tests
+        run: npm test
         working-directory: backend-security
-      - run: npx snyk test --severity-threshold=high
+        env:
+          NODE_ENV: test
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          JWT_ACCESS_SECRET: ci-test-access-secret
+          JWT_REFRESH_SECRET: ci-test-refresh-secret
+          CLIENT_URL: http://localhost:5173
+          CLOUDINARY_CLOUD_NAME: test
+          CLOUDINARY_API_KEY: test
+          CLOUDINARY_API_SECRET: test
+          OPENAI_API_KEY: test
+      - name: Snyk scan (backend)
+        run: npx snyk test --severity-threshold=high
         working-directory: backend-security
         continue-on-error: true
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
 
   deploy-backend:
-    needs: [frontend, backend, snyk-scan]
+    needs: [frontend, backend]
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
